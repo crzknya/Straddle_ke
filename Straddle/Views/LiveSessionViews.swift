@@ -46,6 +46,7 @@ struct StartLiveSessionView: View {
             }
             Section {
                 AmountRow(title: "Buy-in", value: $buyIn, currency: currency, rate: effectiveRate)
+                AmountChips(amounts: store.buyInOptions(currency: currency), value: $buyIn)
                 Toggle("Started earlier", isOn: $startedEarlier)
                 if startedEarlier {
                     DatePicker("Start time", selection: $startDate, in: ...Date.now)
@@ -182,8 +183,21 @@ struct LiveSessionView: View {
                         Label("Rebuy \(last.currencyText(live.currency))", systemImage: "plus.circle.fill")
                     }
                 }
-                Button { customAmountPrompt = true } label: {
-                    Label(live.buyIns.isEmpty ? "Add buy-in…" : "Rebuy / add-on, other amount…", systemImage: "plus.circle")
+                let options = store.buyInOptions(currency: live.currency)
+                if options.isEmpty {
+                    Button { customAmountPrompt = true } label: {
+                        Label(live.buyIns.isEmpty ? "Add buy-in…" : "Rebuy / add-on, other amount…", systemImage: "plus.circle")
+                    }
+                } else {
+                    Menu {
+                        ForEach(options, id: \.self) { amount in
+                            Button(amount.currencyText(live.currency)) { addBuyIn(amount) }
+                        }
+                        Divider()
+                        Button("Other amount…") { customAmountPrompt = true }
+                    } label: {
+                        Label(live.buyIns.isEmpty ? "Add buy-in…" : "Rebuy / add-on, other amount…", systemImage: "plus.circle")
+                    }
                 }
                 Button {
                     store.updateLive { $0.toggleBreak() }
