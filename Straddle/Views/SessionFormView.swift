@@ -93,6 +93,7 @@ struct SessionFormView: View {
 
             Section("Results") {
                 AmountRow(title: "Total buy-in", value: $buyIn, currency: currency, rate: effectiveRate)
+                AmountChips(amounts: store.buyInOptions(currency: currency), value: $buyIn)
                 Stepper("Rebuys / add-ons: \(rebuyCount)", value: $rebuyCount, in: 0...99)
                 AmountRow(title: "Cash-out", value: $cashOut, currency: currency, rate: effectiveRate)
                 HStack {
@@ -142,6 +143,7 @@ struct SessionFormView: View {
             let value = draft
             try store.upsert(value)
             store.rememberVenue(value.venue)
+            if original == nil, value.rebuyCount == 0 { store.rememberBuyIns([value.buyIn], currency: value.currency) }
             store.rememberCurrency(value.currency, rate: value.exchangeRate)
             dismiss()
         } catch {

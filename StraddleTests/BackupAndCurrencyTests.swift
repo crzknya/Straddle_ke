@@ -133,6 +133,16 @@ final class BackupAndCurrencyTests: XCTestCase {
         XCTAssertEqual(store.preferences.rates["EUR"], 125)
     }
 
+    func testBuyInOptionsRankByFrequency() throws {
+        let store = makeStore()
+        try store.upsert(PokerSession(buyIn: 10_000, cashOut: 0, currency: "EUR", exchangeRate: 2))
+        try store.upsert(PokerSession(buyIn: 20_000, cashOut: 0, rebuyCount: 1))   // USD, с ребаем — не считается
+        store.rememberBuyIns([5_000, 10_000, 10_000], currency: "EUR")
+        XCTAssertEqual(store.buyInOptions(currency: "EUR"), [5_000, 10_000])
+        XCTAssertEqual(store.buyInOptions(currency: "EUR", limit: 1), [10_000])
+        XCTAssertTrue(store.buyInOptions(currency: "USD").isEmpty)
+    }
+
     func testAmountParser() {
         XCTAssertEqual(AmountParser.parse("1 234,56"), Decimal(string: "1234.56"))
         XCTAssertEqual(AmountParser.parse("1,234.56"), Decimal(string: "1234.56"))

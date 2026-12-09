@@ -28,10 +28,12 @@ struct Preferences: Codable, Equatable, Sendable {
     var lastBackupAt: Date?
     /// Сохранённые места для выпадающего списка. nil — ещё не заполняли (берём из сессий).
     var venues: [String]?
+    /// История сумм бай-инов по валютам — для быстрых кнопок при старте сессии.
+    var buyInHistory: [String: [Decimal]]?
 
     init() {}
 
-    enum CodingKeys: String, CodingKey { case defaultCurrency, rates, lastBackupAt, venues }
+    enum CodingKeys: String, CodingKey { case defaultCurrency, rates, lastBackupAt, venues, buyInHistory }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -39,6 +41,7 @@ struct Preferences: Codable, Equatable, Sendable {
         rates = (try? c.decodeIfPresent([String: Decimal].self, forKey: .rates)) ?? [:]
         lastBackupAt = try? c.decodeIfPresent(Date.self, forKey: .lastBackupAt)
         venues = try? c.decodeIfPresent([String].self, forKey: .venues)
+        buyInHistory = try? c.decodeIfPresent([String: [Decimal]].self, forKey: .buyInHistory)
     }
 
     func rate(for code: String) -> Decimal? {
@@ -363,6 +366,40 @@ final class SessionStore: ObservableObject {
     }
 
 
+    // MARK: - Buy-in shortcuts
+
+    /// Запоминает суммы бай-инов (храним последние 40 на валюту).
+    func rememberBuyIns(_ amounts: [Decimal], currency: String) {
+        let values = amounts.filter { $0 > 0 }
+        guard !values.isEmpty else { return }
+        updatePreferences { prefs in
+            var history = prefs.buyInHistory ?? [:]
+            var list = history[currency] ?? []
+            list.append(contentsOf: values)
+            history[currency] = Array(list.suffix(40))
+            prefs.buyInHistory = history
+        }
+    }
+
+    /// Самые частые бай-ины в этой валюте (по истории и прошлым сессиям без ребаев), по возрастанию.
+    func buyInOptions(currency: String, limit: Int = 6) -> [Decimal] {
+        let fromSessions = sessions
+            .filter { $0.currency == currency && $0.rebuyCount == 0 && $0.buyIn > 0 }
+            .sorted { $0.date < $1.date }
+            .map(\.buyIn)
+        let history = preferences.buyInHistory?[currency] ?? []
+        var stats: [Decimal: (count: Int, last: Int)] = [:]
+        for (tick, amount) in (fromSessions + history).enumerated() where amount > 0 {
+            let entry = stats[amount] ?? (0, 0)
+            stats[amount] = (entry.count + 1, tick)
+        }
+        return stats
+            .sorted { $0.value.count == $1.value.count ? $0.value.last > $1.value.last : $0.value.count > $1.value.count }
+            .prefix(limit)
+            .map { $0.key }
+            .sorted()
+    }
+
     // MARK: - Live session
 
     func startLive(_ live: LiveSession) throws {
@@ -384,6 +421,7 @@ final class SessionStore: ObservableObject {
         let saved = try upsert(live.makeSession(cashOut: cashOut, endDate: endDate))
         rememberCurrency(live.currency, rate: live.exchangeRate)
         rememberVenue(live.venue)
+        rememberBuyIns(live.buyIns.map(\.amount), currency: live.currency)
         try persistLive(nil)
         return saved
     }

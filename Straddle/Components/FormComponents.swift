@@ -55,6 +55,35 @@ struct AmountRow: View {
     }
 }
 
+/// Быстрые кнопки с ранее использованными суммами.
+struct AmountChips: View {
+    let amounts: [Decimal]
+    @Binding var value: Decimal?
+
+    var body: some View {
+        if !amounts.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(amounts, id: \.self) { amount in
+                        Button {
+                            value = amount
+                        } label: {
+                            Text(amount.formatted(.number.precision(.fractionLength(0...2))))
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(value == amount ? StraddleTheme.purple : StraddleTheme.raised, in: Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+}
+
 /// Выбор валюты игры и курса к доллару.
 struct CurrencyRateFields: View {
     @EnvironmentObject private var store: SessionStore
