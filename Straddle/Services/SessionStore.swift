@@ -115,6 +115,9 @@ final class SessionStore: ObservableObject {
     @Published private(set) var liveSession: LiveSession?
     @Published private(set) var preferences = Preferences()
     @Published var lastError: StoreError?
+    /// Файл бэкапа, выбранный в «Файлах» или открытый через «Поделиться → Straddle»:
+    /// RootView показывает по нему окно импорта.
+    @Published var pendingImport: ImportPreview?
 
     let fileURL: URL
     var liveFileURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("live-session.json") }
@@ -536,6 +539,17 @@ final class SessionStore: ObservableObject {
                              skipped: parsed.skipped,
                              newCount: newCount,
                              updatedCount: updatedCount)
+    }
+
+    /// Прочитать файл и показать окно импорта; ошибку — алертом.
+    func openIncomingFile(_ url: URL) {
+        do {
+            pendingImport = try prepareImport(from: url)
+        } catch let error as StoreError {
+            lastError = error
+        } catch {
+            lastError = .read(error.localizedDescription)
+        }
     }
 
     func applyImport(_ preview: ImportPreview, replace: Bool) throws {

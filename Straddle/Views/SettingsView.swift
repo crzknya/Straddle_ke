@@ -1,30 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct BackupDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    let data: Data
-
-    init(data: Data) { self.data = data }
-
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
 struct SettingsView: View {
     @EnvironmentObject private var store: SessionStore
-    @State private var exportDocument: BackupDocument?
-    @State private var exporting = false
-    @State private var importing = false
-    @State private var preview: ImportPreview?
     @State private var shareItem: ShareItem?
     @State private var message: String?
-    @State private var confirmReplace = false
     @State private var confirmDeleteAll = false
     @State private var convertCurrency = "EUR"
     @State private var convertRate: Decimal?
@@ -32,50 +12,16 @@ struct SettingsView: View {
     @State private var newVenue = ""
 
     var body: some View {
-        // Экспорт и импорт висят на разных view: на одном view они конфликтуют в iOS.
-        VStack(spacing: 0) {
-            Form {
-                backupSection
-                importSection
-                venuesSection
-                currencySection
-                convertSection
-                aboutSection
-            }
-            .scrollContentBackground(.hidden)
-            .fileExporter(isPresented: $exporting,
-                          document: exportDocument,
-                          contentType: .json,
-                          defaultFilename: SessionStore.backupFileName()) { result in
-                switch result {
-                case .success:
-                    store.markBackedUp()
-                    message = "Backup saved: \(store.sessions.count) sessions."
-                case .failure(let error):
-                    message = "Backup failed: \(error.localizedDescription)"
-                }
-                exportDocument = nil
-            }
+        Form {
+            backupSection
+            importSection
+            venuesSection
+            currencySection
+            convertSection
+            aboutSection
         }
+        .scrollContentBackground(.hidden)
         .background(StraddleTheme.background)
-        .fileImporter(isPresented: $importing,
-                      allowedContentTypes: [.json, .plainText, .data],
-                      allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                do { preview = try store.prepareImport(from: url) }
-                catch { message = error.localizedDescription }
-            case .failure(let error):
-                message = error.localizedDescription
-            }
-        }
-        .confirmationDialog("Replace all \(store.sessions.count) current sessions with the file’s \(preview?.sessions.count ?? 0)?",
-                            isPresented: $confirmReplace, titleVisibility: .visible) {
-            Button("Replace all", role: .destructive) {
-                if let preview { apply(preview, replace: true) }
-            }
-        }
         .confirmationDialog("Mark \(store.usdSessionCount) USD sessions as \(convertCurrency) at 1 USD = \(convertRate.map(AmountParser.editableText) ?? "?")?",
                             isPresented: $confirmConvert, titleVisibility: .visible) {
             Button("Convert") {
@@ -107,10 +53,7 @@ struct SettingsView: View {
                 Text(lastBackupText).foregroundStyle(backupIsStale ? StraddleTheme.negative : StraddleTheme.secondaryText)
             }
             Button {
-                do {
-                    exportDocument = BackupDocument(data: try store.backupData())
-                    exporting = true
-                } catch { message = error.localizedDescription }
+                saveBackupToFiles()
             } label: {
                 Label("Save backup to Files…", systemImage: "folder.badge.plus")
             }
@@ -133,15 +76,33 @@ struct SettingsView: View {
 
     private func share(data: () throws -> Data, name: String, markBackup: Bool) {
         do {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Share", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let url = directory.appendingPathComponent(name)
-            try data().write(to: url, options: .atomic)
+            let url = try writeTemporaryFile(try data(), name: name)
             if markBackup { store.markBackedUp() }
             shareItem = ShareItem(url: url)
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private func saveBackupToFiles() {
+        do {
+            let url = try writeTemporaryFile(try store.backupData(), name: SessionStore.backupFileName())
+            let count = store.sessions.count
+            DocumentPicker.export(url) {
+                store.markBackedUp()
+                message = "Backup saved: \(count) sessions."
+            }
+        } catch {
+            message = "Backup failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func writeTemporaryFile(_ data: Data, name: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Share", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(name)
+        try data.write(to: url, options: .atomic)
+        return url
     }
 
     private var lastBackupText: String {
@@ -157,54 +118,19 @@ struct SettingsView: View {
 
     // MARK: Import
 
-    @ViewBuilder private var importSection: some View {
+    private var importSection: some View {
         Section {
             Button {
-                preview = nil
-                importing = true
+                DocumentPicker.pickFile(types: [.json, .plainText, .data]) { url in
+                    store.openIncomingFile(url)
+                }
             } label: {
                 Label("Import backup…", systemImage: "square.and.arrow.down")
-            }
-
-            if let preview {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(preview.fileName).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text("\(preview.sessions.count) sessions in file • \(preview.newCount) new • \(preview.updatedCount) updated")
-                        .font(.caption).foregroundStyle(StraddleTheme.secondaryText)
-                    if preview.skipped > 0 {
-                        Text("\(preview.skipped) damaged entries will be skipped.").font(.caption).foregroundStyle(.orange)
-                    }
-                    if preview.liveSession != nil && store.liveSession == nil {
-                        Text("Includes a live session in progress.").font(.caption).foregroundStyle(StraddleTheme.cyan)
-                    }
-                }
-                .padding(.vertical, 4)
-                Button {
-                    apply(preview, replace: false)
-                } label: {
-                    Label("Merge with current data", systemImage: "arrow.triangle.merge")
-                }
-                Button(role: .destructive) {
-                    confirmReplace = true
-                } label: {
-                    Label("Replace all current data", systemImage: "arrow.counterclockwise")
-                }
-                Button("Cancel", role: .cancel) { self.preview = nil }
             }
         } header: {
             Text("Restore")
         } footer: {
-            Text("Accepts Straddle backups and old sessions.json files. Merge keeps everything and never creates duplicates.")
-        }
-    }
-
-    private func apply(_ value: ImportPreview, replace: Bool) {
-        do {
-            try store.applyImport(value, replace: replace)
-            preview = nil
-            message = "Import complete. You now have \(store.sessions.count) sessions."
-        } catch {
-            message = error.localizedDescription
+            Text("Accepts Straddle backups and old sessions.json files. You can also open a backup from the Files app: Share → Straddle. Merge keeps everything and never creates duplicates.")
         }
     }
 
