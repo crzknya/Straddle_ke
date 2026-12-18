@@ -56,7 +56,25 @@ struct RootView: View {
             // Сессия завершена или удалена — закрываем окно живой сессии.
             if ended, sheet == .live { sheet = nil }
         }
-        .alert("Storage Error", isPresented: Binding(
+        // Окно импорта висит на отдельном (фоновом) view: два .sheet на одном view конфликтуют.
+        .background {
+            Color.clear.sheet(item: $store.pendingImport) { preview in
+                ImportBackupView(preview: preview)
+                    .environmentObject(store)
+                    .preferredColorScheme(.dark)
+            }
+        }
+        // «Поделиться → Straddle» / «Открыть в Straddle» для файла бэкапа из «Файлов».
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            if sheet != nil {
+                sheet = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { store.openIncomingFile(url) }
+            } else {
+                store.openIncomingFile(url)
+            }
+        }
+        .alert("Straddle", isPresented: Binding(
             get: { store.lastError != nil },
             set: { if !$0 { store.lastError = nil } }
         )) {

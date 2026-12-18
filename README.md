@@ -52,6 +52,7 @@ BB/hour is calculated from the stakes field: `50/100`, `$1/$2` and `100/200/400`
 - **Share backup**: send it via Telegram, Mail or AirDrop.
 - **Export CSV**: for Numbers / Google Sheets.
 - **Import backup**: shows what is in the file (new / updated / damaged), then **Merge** (no duplicates) or **Replace all**.
+- **From the Files app**: long-press a backup `.json` → Share → **Straddle** opens the same import window.
 
 Import also accepts old `sessions.json` files, dates in any common format, and numbers written as strings. Damaged entries are skipped instead of breaking the whole import.
 
