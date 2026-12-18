@@ -1,0 +1,89 @@
+name: retry-build
+# Бесплатные Mac у GitHub иногда так и не выдаются: сборка висит в очереди
+# ~15 минут и отменяется, ни разу не запустившись. Этот workflow замечает такие
+# сборки и перезапускает их (до 4 раз). Сам он работает на Linux-машине,
+# которую GitHub выдаёт сразу.
+#
+# Перезапуска НЕ будет, если:
+#   - сборка получила Mac и упала сама (ошибка компиляции и т.п.);
+#   - её отменила более новая сборка той же ветки;
+#   - её отменили вручную в первые минуты.
+
+on:
+  workflow_run:
+    workflows: [build-ipa]
+    types: [completed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: retry-build-${{ github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    # Только для первой попытки: дальнейшие перезапуски ведёт этот же job.
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+      MAX_RETRIES: 4
+    steps:
+      - name: Re-run builds that never got a Mac
+        run: |
+          set -euo pipefail
+
+          never_got_runner() {
+            # Все задачи последней попытки закончились без машины и простояли в очереди >= 10 минут.
+            gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --jq '
+              (.jobs | length) as $all
+              | [.jobs[]
+                | select((.runner_name // "") == "")
+                | select(.completed_at != null)
+                | select(((.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) >= 600)
+              ] | length as $stuck | ($stuck > 0 and $stuck == $all)'
+          }
+
+          newer_run_exists() {
+            gh api "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs?branch=$BRANCH&per_page=5" \
+              --jq "[.workflow_runs[] | select(.id > $RUN_ID)] | length > 0"
+          }
+
+          for retry in $(seq 1 "$MAX_RETRIES"); do
+            if [ "$(never_got_runner)" != "true" ]; then
+              echo "The build ran on a Mac (or was cancelled by hand) — nothing to retry."
+              exit 0
+            fi
+            if [ "$(newer_run_exists)" = "true" ]; then
+              echo "A newer build of $BRANCH exists — not retrying this one."
+              exit 0
+            fi
+
+            echo "No Mac was assigned. Retry $retry of $MAX_RETRIES."
+            gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun" >/dev/null
+
+            # Ждём, пока перезапуск закончится (очередь до ~15 мин + сборка ~10 мин).
+            sleep 60
+            for _ in $(seq 1 60); do
+              status=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .status)
+              [ "$status" = "completed" ] && break
+              sleep 60
+            done
+
+            conclusion=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .conclusion)
+            echo "Attempt finished: $conclusion"
+            if [ "$conclusion" = "success" ]; then
+              echo "Build succeeded."
+              exit 0
+            fi
+          done
+
+          echo "Still no Mac after $MAX_RETRIES retries. Re-run it later from the Actions page."
+          exit 1
