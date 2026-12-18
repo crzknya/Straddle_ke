@@ -17,6 +17,8 @@ concurrency:
 
 env:
   BUNDLE_ID: com.straddle.local
+  # Номер билда = номер запуска в Actions (#27 → "Straddle 27", версия 1.2.27).
+  BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
   build:
@@ -25,6 +27,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: xcodegen generate
+      - name: Version
+        run: |
+          BASE=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' project.yml | head -1)
+          echo "APP_VERSION=${BASE}.${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          echo "Version ${BASE}.${BUILD_NUMBER}, build ${BUILD_NUMBER}"
       - name: Build unsigned
         run: |
           xcodebuild -project Straddle.xcodeproj -scheme Straddle \
@@ -34,16 +41,20 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
-            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" build
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            MARKETING_VERSION="$APP_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            INFOPLIST_KEY_CFBundleDisplayName="Straddle $BUILD_NUMBER" build
       - name: Pack IPA
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Straddle.app Payload/
-          zip -qry Straddle.ipa Payload
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' Payload/Straddle.app/Info.plist
+          zip -qry "Straddle-$BUILD_NUMBER.ipa" Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Straddle-unsigned
-          path: Straddle.ipa
+          name: Straddle-${{ github.run_number }}-unsigned
+          path: Straddle-${{ github.run_number }}.ipa
       - name: Run unit tests
         continue-on-error: true
         run: |

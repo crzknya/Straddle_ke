@@ -63,8 +63,10 @@ The IPA is built by GitHub Actions ([`.github/workflows/main.yml`](.github/workf
 
 1. A build starts automatically when app code in `main` changes. Edits to README, `docs/` or LICENSE don’t start one. You can also start it manually: Actions → **build-ipa** → **Run workflow**.
 2. A new build cancels the previous unfinished one.
-3. When it finishes, open the run → Artifacts → download `Straddle-unsigned` (inside is `Straddle.ipa`).
+3. When it finishes, open the run → Artifacts → download `Straddle-<N>-unsigned` (inside is `Straddle-<N>.ipa`).
 4. The same run also executes the unit tests (in the “Run unit tests” step).
+
+**Build number.** `<N>` is the run number in Actions. It is put into the app itself: the home-screen name is `Straddle <N>`, the version is `1.2.<N>` (build `<N>`). So you can always tell which build is installed and match it to its run. The major/minor part (`1.2`) is `MARKETING_VERSION` in `project.yml`.
 
 The repository is public, so GitHub Actions minutes, including Mac, are free.
 
@@ -72,7 +74,7 @@ The repository is public, so GitHub Actions minutes, including Mac, are free.
 - **Install the new build over the existing app, without deleting it.** Data and a running session are kept.
 - Before an update, especially a risky one, make a backup: Settings → Save backup to Files.
 - If you need to delete the app: backup first → delete → install → Settings → Import backup.
-- Check the version in **Settings → Version**.
+- Check the installed build under the icon (`Straddle <N>`) or in **Settings → Version**.
 
 ---
 
