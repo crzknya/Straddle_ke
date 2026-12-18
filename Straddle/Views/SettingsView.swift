@@ -284,13 +284,21 @@ struct SettingsView: View {
 
     // MARK: About
 
+    /// "1.2.27 (build 27)" — the build number is the GitHub Actions run that produced the IPA.
+    private var appVersionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
+        guard let build = info?["CFBundleVersion"] as? String, !build.isEmpty else { return version }
+        return "\(version) (build \(build))"
+    }
+
     private var aboutSection: some View {
         Section {
             HStack { Text("Sessions"); Spacer(); Text("\(store.sessions.count)").foregroundStyle(StraddleTheme.secondaryText) }
             HStack {
                 Text("Version")
                 Spacer()
-                Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—").foregroundStyle(StraddleTheme.secondaryText)
+                Text(appVersionText).foregroundStyle(StraddleTheme.secondaryText)
             }
             Button("Delete all sessions", role: .destructive) { confirmDeleteAll = true }
                 .disabled(store.sessions.isEmpty)
