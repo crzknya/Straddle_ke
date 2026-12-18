@@ -63,6 +63,7 @@ The IPA is built by GitHub Actions ([`.github/workflows/main.yml`](.github/workf
 
 1. A build starts automatically when app code in `main` changes. Edits to README, `docs/` or LICENSE don’t start one. You can also start it manually: Actions → **build-ipa** → **Run workflow**.
 2. A new build cancels the previous unfinished one.
+   Free GitHub Macs are sometimes not assigned at all (the build waits ~15 minutes in the queue and is cancelled). The `retry-build` workflow ([`.github/workflows/retry.yml`](.github/workflows/retry.yml)) notices such builds and re-runs them automatically, up to 4 times. Builds that actually ran and failed are not retried.
 3. When it finishes, open the run → Artifacts → download `Straddle-<N>-unsigned` (inside is `Straddle-<N>.ipa`).
 4. The same run also executes the unit tests (in the “Run unit tests” step).
 
