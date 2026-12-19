@@ -141,6 +141,21 @@ struct CurrencyRateFields: View {
 }
 
 /// Выпадающий список сохранённых значений + «Ввести вручную…».
+/// Списки для выпадающих полей. Считаются один раз при открытии формы:
+/// пересчёт по всей истории на каждую букву заметно тормозил ввод.
+struct SessionChoiceOptions {
+    var games: [String] = []
+    var stakes: [String] = []
+    var venues: [String] = []
+
+    @MainActor
+    static func load(from store: SessionStore) -> SessionChoiceOptions {
+        SessionChoiceOptions(games: store.recentValues(\.game),
+                             stakes: store.recentValues(\.stakes),
+                             venues: store.venueOptions)
+    }
+}
+
 struct ChoiceField: View {
     let title: String
     @Binding var text: String
