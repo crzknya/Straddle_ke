@@ -34,13 +34,17 @@ The app runs fully on the phone: no account, no server, no ads. The only network
 - The venue list is managed in **Settings → Venues**.
 - History has search, a filter for All / Wins / Losses, editing and deletion.
 
+### Dashboard
+- Filter chips at the top: **period** (all time, this / last month, last 30 / 90 days, this year, last 12 months, or a custom date range), **venue**, **stakes**, **game**. Profit, trend, hourly, win rate and recent sessions all follow the filters; **Reset** clears them.
+- The profit total is hidden by default; tap it to show.
+
 ### Analytics
-Filters: period (30D / 90D / YTD / 1Y / All), venue, stakes.
+Filters: period (30D / 90D / YTD / 1Y / All), venue, stakes, game.
 
 | Section | Contents |
 |---|---|
 | **Stats** | Net profit, $/hour, **BB/hour**, win rate, sessions, hours; average result/win/loss, best and worst session; **standard deviation** per session and per hour, max drawdown, distance from peak, all-time high, win/loss streaks; total and average buy-in, **ROI on buy-ins**, rebuy rate; average and longest session, sessions per week, best/worst month |
-| **Charts** | Bankroll by date / session number / hours (drag a finger to read values); results by month; by day of week, time of day and session length (switchable Profit / Hourly / Win%); session result distribution; win/loss share; comparison by stakes and venue |
+| **Charts** | Bankroll by date / session number / hours (drag a finger to read values); results by month (tap a bar for the exact amount); by day of week, time of day and session length (switchable Profit / Hourly / Win%); session result distribution; win/loss share; comparison by stakes and venue |
 | **Reports** | Tables by month, year, stakes, venue, game, day of week, time of day, session length |
 | **Calendar** | Each day coloured by its result; tap a day to see its sessions |
 

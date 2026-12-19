@@ -13,13 +13,11 @@ struct AnalyticsView: View {
     @EnvironmentObject private var store: SessionStore
     @State private var tab: AnalyticsTab = .overview
     @State private var range: AnalyticsRange = .all
-    @State private var venue: String?
-    @State private var stakes: String?
+    /// Площадка / лимит / игра; период здесь выбирается переключателем range.
+    @State private var filter = SessionFilter()
 
     private var filtered: [PokerSession] {
-        AnalyticsEngine.sessions(store.sessions, in: range).filter { session in
-            (venue == nil || session.venue == venue) && (stakes == nil || session.stakes == stakes)
-        }
+        AnalyticsEngine.sessions(store.sessions, in: range).filter(filter.matchesAttributes)
     }
     private var analytics: SessionAnalytics { AnalyticsEngine.calculate(filtered) }
 
@@ -42,13 +40,11 @@ struct AnalyticsView: View {
                             }
                             .pickerStyle(.segmented)
                         }
-                        filterBar
+                        SessionFilterBar(filter: $filter, showsPeriod: false)
 
                         let data = analytics
                         if tab == .calendar {
-                            ResultsCalendar(sessions: store.sessions.filter { session in
-                                (venue == nil || session.venue == venue) && (stakes == nil || session.stakes == stakes)
-                            })
+                            ResultsCalendar(sessions: store.sessions.filter(filter.matchesAttributes))
                         } else if filtered.isEmpty {
                             EmptyStateView(icon: "calendar.badge.exclamationmark", title: "No sessions", message: "Choose a longer timeframe or clear filters.").straddleCard()
                         } else {
@@ -67,30 +63,6 @@ struct AnalyticsView: View {
             }
         }
         .navigationTitle("Analytics")
-    }
-
-    private var filterBar: some View {
-        HStack(spacing: 10) {
-            filterMenu(title: venue ?? "All venues", icon: "mappin.and.ellipse", selection: $venue, options: store.recentValues(\.venue, limit: 50))
-            filterMenu(title: stakes ?? "All stakes", icon: "dollarsign.circle", selection: $stakes, options: store.recentValues(\.stakes, limit: 50))
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func filterMenu(title: String, icon: String, selection: Binding<String?>, options: [String]) -> some View {
-        Menu {
-            Button("All") { selection.wrappedValue = nil }
-            ForEach(options, id: \.self) { option in
-                Button(option) { selection.wrappedValue = option }
-            }
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(selection.wrappedValue == nil ? StraddleTheme.surface : StraddleTheme.purple.opacity(0.35), in: Capsule())
-        }
-        .disabled(options.isEmpty)
     }
 }
 
@@ -322,18 +294,7 @@ private struct ChartsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            card("Monthly results") {
-                Chart(analytics.byMonth.suffix(18)) { month in
-                    BarMark(x: .value("Month", monthTitle(month.name)), y: .value("Profit", month.profit.doubleValue))
-                        .foregroundStyle(profitColor(month.profit))
-                        .cornerRadius(3)
-                }
-                .chartYAxis { usdAxis() }
-                .chartXAxis {
-                    AxisMarks { _ in AxisValueLabel().foregroundStyle(StraddleTheme.secondaryText) }
-                }
-                .frame(height: 200)
-            }
+            MonthlyResultsCard(months: analytics.byMonth)
 
             BreakdownBarCard(title: "By day of week", values: analytics.byWeekday)
             BreakdownBarCard(title: "By time of day", subtitle: "Based on session start time", values: analytics.byTimeOfDay)
@@ -384,6 +345,83 @@ private struct ChartsSection: View {
                 }
                 .font(.caption)
             }
+        }
+    }
+}
+
+/// Результат по месяцам. Ось X — настоящие даты: подписей немного и они не налезают друг на друга.
+/// Нажми / проведи по графику — покажет месяц и сумму.
+private struct MonthlyResultsCard: View {
+    let months: [Breakdown]
+    @State private var selected: MonthPoint?
+
+    private struct MonthPoint: Identifiable, Equatable {
+        let date: Date
+        let profit: Double
+        let sessions: Int
+        var id: Date { date }
+    }
+
+    /// Последние 24 месяца — больше на экране телефона не читается.
+    private var points: [MonthPoint] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM"
+        return months.suffix(24).compactMap { month in
+            formatter.date(from: month.name).map { MonthPoint(date: $0, profit: month.profit.doubleValue, sessions: month.sessions) }
+        }
+    }
+
+    var body: some View {
+        let data = points
+        let span = data.count
+        card("Monthly results", subtitle: months.count > 24 ? "Last 24 months" : nil) {
+            HStack {
+                if let selected {
+                    Text(selected.date.formatted(.dateTime.month(.wide).year()))
+                        .foregroundStyle(StraddleTheme.secondaryText)
+                    Text("• \(selected.sessions) sessions").foregroundStyle(StraddleTheme.secondaryText)
+                    Spacer()
+                    Text(compactUSD(selected.profit)).fontWeight(.semibold).monospacedDigit()
+                        .foregroundStyle(profitColor(selected.profit))
+                } else {
+                    Text("Tap a bar to see the month").foregroundStyle(StraddleTheme.secondaryText)
+                    Spacer()
+                }
+            }
+            .font(.caption)
+
+            Chart(data) { month in
+                BarMark(x: .value("Month", month.date, unit: .month), y: .value("Profit", month.profit))
+                    .foregroundStyle(profitColor(month.profit))
+                    .opacity(selected == nil || selected == month ? 1 : 0.45)
+                    .cornerRadius(3)
+            }
+            .chartYAxis { usdAxis() }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .month, count: span > 12 ? 6 : (span > 6 ? 3 : 1))) { value in
+                    AxisGridLine().foregroundStyle(Color.white.opacity(0.05))
+                    AxisValueLabel {
+                        if let date = value.as(Date.self) {
+                            Text(date.formatted(span > 6 ? .dateTime.month(.abbreviated).year(.twoDigits) : .dateTime.month(.abbreviated)))
+                        }
+                    }
+                    .foregroundStyle(StraddleTheme.secondaryText)
+                }
+            }
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                guard let plotFrame = proxy.plotFrame,
+                                      let date: Date = proxy.value(atX: value.location.x - geometry[plotFrame].origin.x) else { return }
+                                selected = data.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+                            }
+                            .onEnded { _ in selected = nil })
+                }
+            }
+            .frame(height: 210)
         }
     }
 }
