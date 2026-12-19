@@ -18,6 +18,8 @@ struct SessionFormView: View {
     @State private var minutes: Int
     @State private var notes: String
     @State private var saveError: String?
+    @State private var cachedChoices: SessionChoiceOptions?
+    private var choices: SessionChoiceOptions { cachedChoices ?? .load(from: store) }
 
     /// - Parameters:
     ///   - session: существующая сессия для редактирования.
@@ -74,12 +76,12 @@ struct SessionFormView: View {
         Form {
             Section("When & where") {
                 DatePicker("Started", selection: $date, in: ...Date.now)
-                ChoiceField(title: "Venue", text: $venue, options: store.venueOptions, placeholder: "Venue name")
+                ChoiceField(title: "Venue", text: $venue, options: choices.venues, placeholder: "Venue name")
             }
 
             Section("Game") {
-                ChoiceField(title: "Game", text: $game, options: store.recentValues(\.game), placeholder: "Game (e.g. No-Limit Hold’em)")
-                ChoiceField(title: "Stakes", text: $stakes, options: store.recentValues(\.stakes),
+                ChoiceField(title: "Game", text: $game, options: choices.games, placeholder: "Game (e.g. No-Limit Hold’em)")
+                ChoiceField(title: "Stakes", text: $stakes, options: choices.stakes,
                             placeholder: "Stakes (e.g. 50/100)", capitalization: .never)
             }
 
@@ -125,6 +127,7 @@ struct SessionFormView: View {
         .scrollContentBackground(.hidden)
         .background(StraddleTheme.background)
         .navigationTitle(original == nil ? "New Session" : "Edit Session")
+        .onAppear { if cachedChoices == nil { cachedChoices = .load(from: store) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

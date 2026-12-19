@@ -10,7 +10,6 @@ struct DashboardView: View {
 
     /// Сессии с учётом фильтров (новые сверху, как в store).
     private var filtered: [PokerSession] { filter.apply(store.sessions) }
-    private var analytics: SessionAnalytics { AnalyticsEngine.calculate(filtered) }
     /// «Последние 30 дней» с учётом площадки / лимита / игры.
     private var last30: SessionAnalytics {
         AnalyticsEngine.calculate(AnalyticsEngine.sessions(store.sessions.filter(filter.matchesAttributes), in: .month))
@@ -23,7 +22,7 @@ struct DashboardView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var streakText: String {
+    private func streakText(_ analytics: SessionAnalytics) -> String {
         let streak = analytics.currentStreak
         if streak == 0 { return "—" }
         return streak > 0 ? "\(streak) W" : "\(-streak) L"
@@ -53,6 +52,9 @@ struct DashboardView: View {
     }
 
     var body: some View {
+        // Статистика считается один раз за перерисовку (раньше — при каждом обращении).
+        let sessions = filtered
+        let analytics = AnalyticsEngine.calculate(sessions)
         ZStack {
             StraddleTheme.background.ignoresSafeArea()
             ScrollView {
@@ -60,11 +62,11 @@ struct DashboardView: View {
                     if !store.sessions.isEmpty {
                         SessionFilterBar(filter: $filter)
                     }
-                    hero
+                    hero(analytics)
                     liveCard
-                    trend
-                    quickStats
-                    recent
+                    trend(analytics)
+                    quickStats(analytics)
+                    recent(sessions)
                 }
                 .padding()
             }
@@ -81,7 +83,7 @@ struct DashboardView: View {
         }
     }
 
-    private var hero: some View {
+    private func hero(_ analytics: SessionAnalytics) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text(heroTitle).font(.caption.weight(.semibold)).tracking(1.3).foregroundStyle(StraddleTheme.secondaryText)
@@ -125,7 +127,7 @@ struct DashboardView: View {
         .overlay { RoundedRectangle(cornerRadius: 24).stroke(StraddleTheme.purple.opacity(0.2)) }
     }
 
-    private var trend: some View {
+    private func trend(_ analytics: SessionAnalytics) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Profit trend").font(.headline).foregroundStyle(.white)
             if store.sessions.isEmpty {
@@ -141,23 +143,24 @@ struct DashboardView: View {
         .straddleCard()
     }
 
-    private var quickStats: some View {
+    private func quickStats(_ analytics: SessionAnalytics) -> some View {
+        let last30: SessionAnalytics? = filter.period == .all ? self.last30 : nil
         let columns = [GridItem(.flexible()), GridItem(.flexible())]
         return LazyVGrid(columns: columns, spacing: 12) {
             MetricCard(title: "Hourly rate", value: analytics.hourlyRate.signedCurrencyText, tint: StraddleTheme.cyan)
             MetricCard(title: "Win rate", value: analytics.winRate.formatted(.percent.precision(.fractionLength(0))), tint: StraddleTheme.purple)
-            if filter.period == .all {
+            if let last30 {
                 MetricCard(title: "Last 30 days", value: last30.totalProfit.signedCurrencyText,
                            tint: last30.totalProfit >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
             } else {
                 MetricCard(title: "Avg session", value: analytics.averageProfit.signedCurrencyText,
                            tint: analytics.averageProfit >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
             }
-            MetricCard(title: "Streak", value: streakText, tint: analytics.currentStreak >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
+            MetricCard(title: "Streak", value: streakText(analytics), tint: analytics.currentStreak >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
         }
     }
 
-    private var recent: some View {
+    private func recent(_ filtered: [PokerSession]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Recent sessions").font(.headline).foregroundStyle(.white)

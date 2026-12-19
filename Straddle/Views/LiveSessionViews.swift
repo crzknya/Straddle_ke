@@ -16,6 +16,8 @@ struct StartLiveSessionView: View {
     @State private var startDate = Date.now
     @State private var startedEarlier = false
     @State private var error: String?
+    @State private var cachedChoices: SessionChoiceOptions?
+    private var choices: SessionChoiceOptions { cachedChoices ?? .load(from: store) }
 
     init(template: PokerSession, onStarted: @escaping () -> Void) {
         self.onStarted = onStarted
@@ -34,11 +36,11 @@ struct StartLiveSessionView: View {
     var body: some View {
         Form {
             Section("Where") {
-                ChoiceField(title: "Venue", text: $venue, options: store.venueOptions, placeholder: "Venue name")
+                ChoiceField(title: "Venue", text: $venue, options: choices.venues, placeholder: "Venue name")
             }
             Section("Game") {
-                ChoiceField(title: "Game", text: $game, options: store.recentValues(\.game))
-                ChoiceField(title: "Stakes", text: $stakes, options: store.recentValues(\.stakes),
+                ChoiceField(title: "Game", text: $game, options: choices.games)
+                ChoiceField(title: "Stakes", text: $stakes, options: choices.stakes,
                             placeholder: "Stakes (e.g. 50/100)", capitalization: .never)
             }
             Section("Currency") {
@@ -58,6 +60,7 @@ struct StartLiveSessionView: View {
         .scrollContentBackground(.hidden)
         .background(StraddleTheme.background)
         .navigationTitle("Start Live Session")
+        .onAppear { if cachedChoices == nil { cachedChoices = .load(from: store) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -95,11 +98,27 @@ struct StartLiveSessionView: View {
 struct LiveSessionView: View {
     @EnvironmentObject private var store: SessionStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var customAmountPrompt = false
     @State private var customAmountText = ""
     @State private var finishing = false
     @State private var confirmDiscard = false
     @State private var feedback = 0
+
+    // Текстовые поля правятся локально и сохраняются в store с задержкой:
+    // запись на диск и перерисовка всего приложения на каждую букву сильно тормозили.
+    @State private var game = ""
+    @State private var stakes = ""
+    @State private var venue = ""
+    @State private var notes = ""
+    @State private var draftsFor: UUID?
+    @State private var commitTask: Task<Void, Never>?
+
+    // Списки для выбора считаются один раз, а не при каждой перерисовке.
+    @State private var gameOptions: [String] = []
+    @State private var stakesOptions: [String] = []
+    @State private var venueOptions: [String] = []
+    @State private var buyInOptions: [Decimal] = []
 
     var body: some View {
         Group {
@@ -112,8 +131,19 @@ struct LiveSessionView: View {
         .background(StraddleTheme.background)
         .navigationTitle("Live Session")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            loadDrafts()
+            loadOptions()
+        }
+        .onChange(of: store.liveSession?.id) { _, _ in loadDrafts() }
+        .onChange(of: store.sessions.count) { _, _ in loadOptions() }
+        .onChange(of: [game, stakes, venue, notes]) { _, _ in scheduleCommit() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { commitDrafts() }
+        }
+        .onDisappear { commitDrafts() }
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Close") { commitDrafts(); dismiss() } }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button(role: .destructive) { confirmDiscard = true } label: {
@@ -156,7 +186,7 @@ struct LiveSessionView: View {
                             .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(.white)
                     }
-                    Text("Started \(live.startDate.formatted(date: .omitted, time: .shortened)) • \(live.stakes.isEmpty ? live.game : live.stakes)")
+                    Text("Started \(live.startDate.formatted(date: .omitted, time: .shortened)) • \(stakes.isEmpty ? game : stakes)")
                         .font(.caption).foregroundStyle(StraddleTheme.secondaryText)
                     HStack(spacing: 24) {
                         VStack(spacing: 2) {
@@ -183,7 +213,7 @@ struct LiveSessionView: View {
                         Label("Rebuy \(last.currencyText(live.currency))", systemImage: "plus.circle.fill")
                     }
                 }
-                let options = store.buyInOptions(currency: live.currency)
+                let options = buyInOptions
                 if options.isEmpty {
                     Button { customAmountPrompt = true } label: {
                         Label(live.buyIns.isEmpty ? "Add buy-in…" : "Rebuy / add-on, other amount…", systemImage: "plus.circle")
@@ -206,6 +236,7 @@ struct LiveSessionView: View {
                           systemImage: live.isOnBreak ? "play.fill" : "pause.fill")
                 }
                 Button {
+                    commitDrafts()
                     finishing = true
                 } label: {
                     Label("Finish session", systemImage: "stop.fill").fontWeight(.semibold)
@@ -229,9 +260,9 @@ struct LiveSessionView: View {
             }
 
             Section("Details") {
-                ChoiceField(title: "Game", text: binding(\.game, live), options: store.recentValues(\.game))
-                ChoiceField(title: "Stakes", text: binding(\.stakes, live), options: store.recentValues(\.stakes), capitalization: .never)
-                ChoiceField(title: "Venue", text: binding(\.venue, live), options: store.venueOptions, placeholder: "Venue name")
+                ChoiceField(title: "Game", text: $game, options: gameOptions)
+                ChoiceField(title: "Stakes", text: $stakes, options: stakesOptions, capitalization: .never)
+                ChoiceField(title: "Venue", text: $venue, options: venueOptions, placeholder: "Venue name")
                 DatePicker("Start time", selection: binding(\.startDate, live), in: ...Date.now)
                 if live.currency != Currency.base {
                     HStack {
@@ -244,7 +275,7 @@ struct LiveSessionView: View {
                         Text(live.currency).foregroundStyle(StraddleTheme.secondaryText)
                     }
                 }
-                TextField("Notes", text: binding(\.notes, live), axis: .vertical).lineLimit(2...6)
+                TextField("Notes", text: $notes, axis: .vertical).lineLimit(2...6)
             }
         }
         .scrollContentBackground(.hidden)
@@ -260,6 +291,48 @@ struct LiveSessionView: View {
     private func addBuyIn(_ amount: Decimal) {
         store.updateLive { $0.buyIns.append(LiveBuyIn(amount: amount)) }
         feedback += 1
+    }
+
+    // MARK: Drafts
+
+    private func loadDrafts() {
+        guard let live = store.liveSession, draftsFor != live.id else { return }
+        commitTask?.cancel()
+        game = live.game
+        stakes = live.stakes
+        venue = live.venue
+        notes = live.notes
+        draftsFor = live.id
+    }
+
+    private func loadOptions() {
+        gameOptions = store.recentValues(\.game)
+        stakesOptions = store.recentValues(\.stakes)
+        venueOptions = store.venueOptions
+        buyInOptions = store.buyInOptions(currency: store.liveSession?.currency ?? Currency.base)
+    }
+
+    private func scheduleCommit() {
+        commitTask?.cancel()
+        commitTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            commitDrafts()
+        }
+    }
+
+    /// Сохранить поля в живую сессию (только если они реально изменились).
+    private func commitDrafts() {
+        commitTask?.cancel()
+        guard let live = store.liveSession, draftsFor == live.id else { return }
+        guard live.game != game || live.stakes != stakes || live.venue != venue || live.notes != notes else { return }
+        let values = (game, stakes, venue, notes)
+        store.updateLive {
+            $0.game = values.0
+            $0.stakes = values.1
+            $0.venue = values.2
+            $0.notes = values.3
+        }
     }
 }
 
