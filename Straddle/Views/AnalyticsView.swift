@@ -300,25 +300,7 @@ private struct ChartsSection: View {
             BreakdownBarCard(title: "By time of day", subtitle: "Based on session start time", values: analytics.byTimeOfDay)
             BreakdownBarCard(title: "By session length", values: analytics.byLength)
 
-            card("Session results", subtitle: "How often each result happens") {
-                Chart(analytics.resultHistogram) { bin in
-                    BarMark(x: .value("Result", bin.mid), y: .value("Sessions", bin.count), width: .ratio(0.9))
-                        .foregroundStyle(profitColor(bin.mid))
-                }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                        AxisValueLabel { if let v = value.as(Double.self) { Text(compactUSD(v)) } }
-                            .foregroundStyle(StraddleTheme.secondaryText)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading) { _ in
-                        AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
-                        AxisValueLabel().foregroundStyle(StraddleTheme.secondaryText)
-                    }
-                }
-                .frame(height: 180)
-            }
+            SessionResultsCard(bins: analytics.resultHistogram)
 
             HorizontalBreakdownCard(title: "By stakes", values: analytics.byStakes)
             HorizontalBreakdownCard(title: "By venue", values: analytics.byVenue)
@@ -412,6 +394,73 @@ private struct MonthlyResultsCard: View {
                 }
             }
             .frame(height: 210)
+        }
+    }
+}
+
+/// Распределение результатов: сколько сессий закончилось в каждом диапазоне.
+private struct SessionResultsCard: View {
+    let bins: [HistogramBin]
+    @State private var selected: HistogramBin?
+
+    private func rangeText(_ bin: HistogramBin) -> String {
+        if bin.collectsBelow { return "≤ " + compactUSD(bin.upper) }
+        if bin.collectsAbove { return "≥ " + compactUSD(bin.lower) }
+        return compactUSD(bin.lower) + " … " + compactUSD(bin.upper)
+    }
+
+    var body: some View {
+        card("Session results", subtitle: "How many sessions ended in each range") {
+            HStack {
+                if let selected {
+                    Text(rangeText(selected))
+                    Spacer()
+                    Text("\(selected.count) sessions").fontWeight(.semibold).foregroundStyle(.white)
+                } else {
+                    Text("Tap a bar to see the range")
+                    Spacer()
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(StraddleTheme.secondaryText)
+
+            Chart(bins) { bin in
+                BarMark(xStart: .value("From", bin.lower),
+                        xEnd: .value("To", bin.upper),
+                        y: .value("Sessions", bin.count))
+                    .foregroundStyle(profitColor(bin.mid))
+                    .opacity(selected == nil || selected == bin ? 1 : 0.45)
+                    .cornerRadius(2)
+                RuleMark(x: .value("Zero", 0.0))
+                    .foregroundStyle(Color.white.opacity(0.25))
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 5)) { value in
+                    AxisGridLine().foregroundStyle(Color.white.opacity(0.05))
+                    AxisValueLabel { if let v = value.as(Double.self) { Text(compactUSD(v)) } }
+                        .foregroundStyle(StraddleTheme.secondaryText)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
+                    AxisValueLabel().foregroundStyle(StraddleTheme.secondaryText)
+                }
+            }
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                guard let plotFrame = proxy.plotFrame,
+                                      let amount: Double = proxy.value(atX: value.location.x - geometry[plotFrame].origin.x) else { return }
+                                selected = bins.first { amount >= $0.lower && amount < $0.upper }
+                                    ?? (amount < (bins.first?.lower ?? 0) ? bins.first : bins.last)
+                            }
+                            .onEnded { _ in selected = nil })
+                }
+            }
+            .frame(height: 190)
         }
     }
 }
