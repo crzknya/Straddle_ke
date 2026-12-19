@@ -4,7 +4,7 @@ struct HistoryView: View {
     @EnvironmentObject private var store: SessionStore
     @Binding var sheet: RootSheet?
     @State private var query = ""
-    @State private var filter: SessionFilter = .all
+    @State private var filter: HistoryResultFilter = .all
 
     private var visibleSessions: [PokerSession] {
         store.sessions.filter { session in
@@ -23,7 +23,7 @@ struct HistoryView: View {
             } else {
                 List {
                     Picker("Filter", selection: $filter) {
-                        ForEach(SessionFilter.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(HistoryResultFilter.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
@@ -63,7 +63,7 @@ struct HistoryView: View {
     }
 }
 
-private enum SessionFilter: String, CaseIterable, Identifiable {
+private enum HistoryResultFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case wins = "Wins"
     case losses = "Losses"
