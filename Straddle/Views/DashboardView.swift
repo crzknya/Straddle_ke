@@ -6,9 +6,22 @@ struct DashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Итог за всё время скрыт по умолчанию и снова прячется, когда приложение уходит в фон.
     @State private var profitHidden = true
+    @State private var filter = SessionFilter()
 
-    private var analytics: SessionAnalytics { AnalyticsEngine.calculate(store.sessions) }
-    private var last30: SessionAnalytics { AnalyticsEngine.calculate(AnalyticsEngine.sessions(store.sessions, in: .month)) }
+    /// Сессии с учётом фильтров (новые сверху, как в store).
+    private var filtered: [PokerSession] { filter.apply(store.sessions) }
+    private var analytics: SessionAnalytics { AnalyticsEngine.calculate(filtered) }
+    /// «Последние 30 дней» с учётом площадки / лимита / игры.
+    private var last30: SessionAnalytics {
+        AnalyticsEngine.calculate(AnalyticsEngine.sessions(store.sessions.filter(filter.matchesAttributes), in: .month))
+    }
+
+    private var heroTitle: String {
+        var parts: [String] = []
+        parts.append(filter.period == .all ? "ALL-TIME PROFIT" : "PROFIT · " + filter.periodTitle().uppercased())
+        if filter.hasAttributeFilters { parts.append("FILTERED") }
+        return parts.joined(separator: " · ")
+    }
 
     private var streakText: String {
         let streak = analytics.currentStreak
@@ -44,6 +57,9 @@ struct DashboardView: View {
             StraddleTheme.background.ignoresSafeArea()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
+                    if !store.sessions.isEmpty {
+                        SessionFilterBar(filter: $filter)
+                    }
                     hero
                     liveCard
                     trend
@@ -68,7 +84,8 @@ struct DashboardView: View {
     private var hero: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("ALL-TIME PROFIT").font(.caption.weight(.semibold)).tracking(1.3).foregroundStyle(StraddleTheme.secondaryText)
+                Text(heroTitle).font(.caption.weight(.semibold)).tracking(1.3).foregroundStyle(StraddleTheme.secondaryText)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 Image(systemName: profitHidden ? "eye.slash" : "eye")
                     .font(.subheadline)
@@ -97,7 +114,7 @@ struct DashboardView: View {
             withAnimation(.easeInOut(duration: 0.2)) { profitHidden.toggle() }
         }
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(profitHidden ? "Shows all-time profit" : "Hides all-time profit")
+        .accessibilityHint(profitHidden ? "Shows profit" : "Hides profit")
         .background {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(StraddleTheme.surface)
@@ -111,8 +128,12 @@ struct DashboardView: View {
     private var trend: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Profit trend").font(.headline).foregroundStyle(.white)
-            if analytics.trend.isEmpty {
+            if store.sessions.isEmpty {
                 EmptyStateView(icon: "chart.xyaxis.line", title: "No trend yet", message: "Log your first session to start tracking.", actionTitle: "Add session") { sheet = .newSession }
+            } else if analytics.trend.isEmpty {
+                Text("No sessions match these filters.")
+                    .font(.subheadline).foregroundStyle(StraddleTheme.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: 80)
             } else {
                 ProfitTrendChart(points: analytics.trend)
             }
@@ -125,8 +146,13 @@ struct DashboardView: View {
         return LazyVGrid(columns: columns, spacing: 12) {
             MetricCard(title: "Hourly rate", value: analytics.hourlyRate.signedCurrencyText, tint: StraddleTheme.cyan)
             MetricCard(title: "Win rate", value: analytics.winRate.formatted(.percent.precision(.fractionLength(0))), tint: StraddleTheme.purple)
-            MetricCard(title: "Last 30 days", value: last30.totalProfit.signedCurrencyText,
-                       tint: last30.totalProfit >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
+            if filter.period == .all {
+                MetricCard(title: "Last 30 days", value: last30.totalProfit.signedCurrencyText,
+                           tint: last30.totalProfit >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
+            } else {
+                MetricCard(title: "Avg session", value: analytics.averageProfit.signedCurrencyText,
+                           tint: analytics.averageProfit >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
+            }
             MetricCard(title: "Streak", value: streakText, tint: analytics.currentStreak >= 0 ? StraddleTheme.positive : StraddleTheme.negative)
         }
     }
@@ -136,14 +162,20 @@ struct DashboardView: View {
             HStack {
                 Text("Recent sessions").font(.headline).foregroundStyle(.white)
                 Spacer()
+                if filter.isActive && !filtered.isEmpty {
+                    Text("\(filtered.count) in filter").font(.caption).foregroundStyle(StraddleTheme.secondaryText)
+                }
             }
+            let recentSessions = Array(filtered.prefix(5))
             if store.sessions.isEmpty {
                 Text("Your latest sessions will appear here.").font(.subheadline).foregroundStyle(StraddleTheme.secondaryText).padding(.vertical, 10)
+            } else if recentSessions.isEmpty {
+                Text("No sessions match these filters.").font(.subheadline).foregroundStyle(StraddleTheme.secondaryText).padding(.vertical, 10)
             } else {
-                ForEach(store.sessions.prefix(5)) { session in
+                ForEach(recentSessions) { session in
                     NavigationLink(value: session.id) { SessionRow(session: session) }
                         .buttonStyle(.plain)
-                    if session.id != store.sessions.prefix(5).last?.id { Divider().overlay(Color.white.opacity(0.08)) }
+                    if session.id != recentSessions.last?.id { Divider().overlay(Color.white.opacity(0.08)) }
                 }
             }
         }
