@@ -98,6 +98,31 @@ final class AnalyticsEngineTests: XCTestCase {
         XCTAssertEqual(result.byTimeOfDay.map(\.sessions).reduce(0, +), 1)
     }
 
+    func testHistogramFoldsOutliersIntoEdgeBins() {
+        // 100 обычных результатов от -500 до +490 и два огромных выброса.
+        var values = (0..<100).map { Double($0 * 10 - 500) }
+        values += [-20_000, 50_000]
+        let bins = AnalyticsEngine.histogram(values)
+
+        XCTAssertEqual(bins.reduce(0) { $0 + $1.count }, values.count)
+        XCTAssertTrue(bins.first?.collectsBelow == true)
+        XCTAssertTrue(bins.last?.collectsAbove == true)
+        // Шкала не растянута выбросами: все столбики в пределах ±1000.
+        XCTAssertGreaterThanOrEqual(bins.first?.lower ?? -.infinity, -1000)
+        XCTAssertLessThanOrEqual(bins.last?.upper ?? .infinity, 1000)
+        XCTAssertGreaterThanOrEqual(bins.count, 5)
+        XCTAssertTrue(bins.dropFirst().dropLast().allSatisfy { !$0.collectsBelow && !$0.collectsAbove })
+    }
+
+    func testHistogramSmallInputs() {
+        XCTAssertEqual(AnalyticsEngine.histogram([]), [])
+        XCTAssertEqual(AnalyticsEngine.histogram([100]).map(\.count), [1])
+        XCTAssertEqual(AnalyticsEngine.histogram([100, 100]).map(\.count), [2])
+        let bins = AnalyticsEngine.histogram([-300, 50, 200, 800])
+        XCTAssertEqual(bins.reduce(0) { $0 + $1.count }, 4)
+        XCTAssertFalse(bins.contains { $0.collectsBelow || $0.collectsAbove })
+    }
+
     private func make(
         date: Date = .now,
         game: String = "NLH",

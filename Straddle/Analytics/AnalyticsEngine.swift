@@ -30,6 +30,9 @@ struct HistogramBin: Identifiable, Equatable {
     let lower: Double
     let upper: Double
     let count: Int
+    /// Крайние столбики собирают редкие выбросы: «≤ lower» / «≥ upper».
+    var collectsBelow = false
+    var collectsAbove = false
     var id: Double { lower }
     var mid: Double { (lower + upper) / 2 }
 }
@@ -265,24 +268,39 @@ enum AnalyticsEngine {
         }
     }
 
-    private static func histogram(_ values: [Double]) -> [HistogramBin] {
-        guard let minValue = values.min(), let maxValue = values.max(), values.count > 1, maxValue > minValue else {
-            return values.isEmpty ? [] : [HistogramBin(lower: (values.first ?? 0) - 1, upper: (values.first ?? 0) + 1, count: values.count)]
+    /// Распределение результатов сессий. 2% самых крупных выигрышей и проигрышей
+    /// не растягивают шкалу, а попадают в крайние столбики.
+    static func histogram(_ values: [Double]) -> [HistogramBin] {
+        guard !values.isEmpty else { return [] }
+        let sorted = values.sorted()
+        func percentile(_ p: Double) -> Double {
+            sorted[Int((Double(sorted.count - 1) * p).rounded())]
         }
-        let binCount = min(12, max(4, Int(Double(values.count).squareRoot().rounded(.up))))
-        let rawWidth = (maxValue - minValue) / Double(binCount)
+        let low = sorted.count >= 30 ? percentile(0.02) : sorted[0]
+        let high = sorted.count >= 30 ? percentile(0.98) : sorted[sorted.count - 1]
+        guard high > low else {
+            return [HistogramBin(lower: low - 1, upper: high + 1, count: values.count)]
+        }
+        let binCount = min(14, max(5, Int(Double(values.count).squareRoot().rounded(.up))))
+        let rawWidth = (high - low) / Double(binCount)
         let magnitude = pow(10, floor(log10(rawWidth)))
         let width = ([1.0, 2.0, 2.5, 5.0, 10.0].first { $0 * magnitude >= rawWidth } ?? 10) * magnitude
-        let start = floor(minValue / width) * width
-        var bins: [HistogramBin] = []
-        var lower = start
-        while lower <= maxValue {
-            let upper = lower + width
-            let count = values.filter { $0 >= lower && ($0 < upper || (upper > maxValue && $0 <= maxValue)) }.count
-            bins.append(HistogramBin(lower: lower, upper: upper, count: count))
-            lower = upper
+        let start = floor(low / width) * width
+        let count = max(1, Int(((high - start) / width).rounded(.down)) + 1)
+        var counts = Array(repeating: 0, count: count)
+        for value in values {
+            let index = Int(((value - start) / width).rounded(.down))
+            counts[min(max(index, 0), count - 1)] += 1
         }
-        return bins
+        let end = start + Double(count) * width
+        return counts.enumerated().map { index, number in
+            let lower = start + Double(index) * width
+            return HistogramBin(lower: lower,
+                                upper: lower + width,
+                                count: number,
+                                collectsBelow: index == 0 && sorted[0] < start,
+                                collectsAbove: index == count - 1 && sorted[sorted.count - 1] >= end)
+        }
     }
 }
 
