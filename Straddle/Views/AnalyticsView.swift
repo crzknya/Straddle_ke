@@ -374,8 +374,7 @@ private struct MonthlyResultsCard: View {
 
     var body: some View {
         let data = points
-        let span = data.count
-        card("Monthly results", subtitle: months.count > 24 ? "Last 24 months" : nil) {
+        card("Monthly results", subtitle: months.count > 24 ? "Last 24 months played" : nil) {
             HStack {
                 if let selected {
                     Text(selected.date.formatted(.dateTime.month(.wide).year()))
@@ -398,17 +397,8 @@ private struct MonthlyResultsCard: View {
                     .cornerRadius(3)
             }
             .chartYAxis { usdAxis() }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .month, count: span > 12 ? 6 : (span > 6 ? 3 : 1))) { value in
-                    AxisGridLine().foregroundStyle(Color.white.opacity(0.05))
-                    AxisValueLabel {
-                        if let date = value.as(Date.self) {
-                            Text(date.formatted(span > 6 ? .dateTime.month(.abbreviated).year(.twoDigits) : .dateTime.month(.abbreviated)))
-                        }
-                    }
-                    .foregroundStyle(StraddleTheme.secondaryText)
-                }
-            }
+            // Подписи месяцев не помещаются — месяц видно по нажатию на столбик.
+            .chartXAxis(.hidden)
             .chartOverlay { proxy in
                 GeometryReader { geometry in
                     Rectangle().fill(.clear).contentShape(Rectangle())
